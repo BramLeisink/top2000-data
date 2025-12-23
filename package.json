@@ -5,7 +5,8 @@
   "scripts": {
     "fetch": "node scripts/fetch.js",
     "process": "node scripts/process.js",
-    "process-manual": "node scripts/process.js --manual"
+    "process-manual": "node scripts/process.js --manual",
+    "merge": "node scripts/merge.js"
   },
   "dependencies": {
     "axios": "^1.13.2",
