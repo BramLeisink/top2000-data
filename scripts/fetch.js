@@ -1,30 +1,34 @@
 import fs from 'fs/promises';
-import axios from 'axios';
 
-// Fetch raw data from NPO Radio 2
-async function fetchData() {
-    const sources = JSON.parse(await fs.readFile('data/sources.json', 'utf-8'));
+async function run() {
+    const filePath = './data/songs.json'; // Ensure this path is correct for your repo
 
-    await fs.mkdir('data/raw', { recursive: true });
+    try {
+        // 1. You MUST await the readFile call
+        const fileContent = await fs.readFile(filePath, 'utf-8');
 
-    for (const source of sources) {
-        const filename = `data/raw/${source.year}.json`;
+        // 2. Now that it's a string, we can parse it
+        const songs = JSON.parse(fileContent);
 
-        // Skip if already exists
-        try {
-            await fs.access(filename);
-            console.log(`✓ ${source.year} already exists`);
-            continue;
-        } catch { }
+        let count = 0;
+        const updatedSongs = songs.map(song => {
+            const deezerId = song.external?.deezer?.id;
+            if (deezerId) {
+                count++;
+                return {
+                    ...song,
+                    previewUrl: `https://top2000.leis.ink/api/deezer-preview/${deezerId}`
+                };
+            }
+            return song;
+        });
 
-        // Fetch
-        console.log(`Fetching ${source.year}...`);
-        const response = await axios.get(source.url);
-        await fs.writeFile(filename, JSON.stringify(response.data, null, 2));
-        console.log(`✓ Saved ${source.year}`);
+        await fs.writeFile(filePath, JSON.stringify(updatedSongs, null, 2));
+        console.log(`Successfully updated ${count} songs.`);
+
+    } catch (error) {
+        console.error("Error processing JSON:", error.message);
     }
-
-    console.log('\nDone!');
 }
 
-fetchData().catch(console.error);
+run();

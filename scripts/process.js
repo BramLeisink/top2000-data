@@ -441,9 +441,8 @@ async function getDeezerPreview(artist, title) {
             const titleSimilarity = calculateSimilarity(title, track.title);
             const artistSimilarity = calculateSimilarity(primaryArtist, track.artist.name);
 
-            // STRICT matching: both must be >= 0.85
             if (titleSimilarity >= 0.85 && artistSimilarity >= 0.85) {
-                return { id: String(track.id), previewUrl: track.preview };
+                return { id: String(track.id), previewUrl: "https://top2000.leis.ink/api/deezer-preview/" + String(track.id) };
             }
         }
 
