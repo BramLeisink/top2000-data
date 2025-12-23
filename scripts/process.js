@@ -44,6 +44,7 @@ function cleanSearchQuery(str) {
         .replace(/[\[\]\(\)]/g, '')
         .replace(/[^a-z0-9\s]/gi, '')
         .replace(/\s+/g, ' ')
+        .replace(/^the\s+/i, '')
         .trim();
 }
 
@@ -51,10 +52,11 @@ function cleanTop2000Title(str) {
     if (!str) return '';
     return str
         .toLowerCase()
-        .replace(/\(albumversie\)/gi, '') // Only remove this specific marker
+        .replace(/\(albumversie\)/gi, '')
         .replace(/[\[\]\(\)]/g, '')
         .replace(/[^a-z0-9\s]/gi, '')
         .replace(/\s+/g, ' ')
+        .replace(/^the\s+/i, '')
         .trim();
 }
 
@@ -65,6 +67,7 @@ function cleanGeniusTitle(str) {
         .replace(/[\[\]\(\)]/g, '')
         .replace(/[^a-z0-9\s]/gi, '')
         .replace(/\s+/g, ' ')
+        .replace(/^the\s+/i, '')
         .trim();
 }
 
@@ -77,7 +80,8 @@ function extractAllArtists(artistStr) {
 }
 
 function getPrimaryArtistOnly(artistStr) {
-    return extractAllArtists(artistStr)[0] || artistStr;
+    const primary = extractAllArtists(artistStr)[0] || artistStr;
+    return primary.replace(/^the\s+/i, '').trim();
 }
 
 function createKeyFromUrl(detailUrl) {
@@ -591,8 +595,6 @@ async function processData() {
 
     console.log(`\n✓ Done!`);
     console.log(`Total songs processed: ${totalProcessed}`);
-    console.log(`Total Genius matches: ${totalMatched}`);
-    console.log(`Multi-artist songs encountered: ${totalMultiArtist}`);
     console.log(`Unique songs in database: ${Object.keys(songs).length}`);
 
     if (MANUAL_MODE) {
