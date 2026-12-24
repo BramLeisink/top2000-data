@@ -91,8 +91,8 @@ function createKeyFromUrl(detailUrl) {
     return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
 }
 
-function createFallbackKey(artist, title) {
-    return `${normalize(artist)}_${normalize(title)}`;
+function nameKey(artist, title) {
+    return `${normalize(artist)}_${normalize(title.replace(/\(albumversie\)/i, ''))}`;
 }
 
 function calculateSimilarity(str1, str2) {
@@ -462,26 +462,42 @@ async function processData() {
     if (MANUAL_MODE) console.log('*** MANUAL MODE ENABLED ***\n');
     if (DEBUG_MODE) console.log('*** DEBUG MODE ENABLED ***\n');
 
-    let songs = {};
+    let songs = [];
     try {
-        const data = await fs.readFile('data/songs.json', 'utf-8');
-        const songsArray = JSON.parse(data);
-
-        for (const song of songsArray) {
-            const detailKey = createKeyFromUrl(song.external?.top2000?.detailUrl);
-            const key = detailKey ?? createFallbackKey(song.artist, song.title);
-            songs[key] = song;
-        }
-
-        console.log(`Loaded ${songsArray.length} existing songs\n`);
-    } catch {
+        songs = JSON.parse(await fs.readFile('data/songs.json', 'utf-8'));
+        console.log(`Loaded ${songs.length} existing songs\n`);
+    } catch (error) {
+        // Never overwrite an unreadable songs.json
+        if (error.code !== 'ENOENT') throw error;
         console.log('No existing data found, starting fresh\n');
     }
 
-    const files = await fs.readdir('data/raw');
-    const jsonFiles = files.filter(f => f.endsWith('.json')).sort().reverse();
+    const byHistoryUrl = new Map();
+    const byDetailUrl = new Map();
+    const byName = new Map();
 
-    console.log(`Processing ${jsonFiles.length} year files...\n`);
+    function addToIndex(song) {
+        const { historyUrl, detailUrl } = song.external?.top2000 ?? {};
+        if (historyUrl) byHistoryUrl.set(historyUrl, song);
+        if (detailUrl) byDetailUrl.set(createKeyFromUrl(detailUrl), song);
+        byName.set(nameKey(song.artist, song.title), song);
+    }
+
+    function findSong(track) {
+        return byHistoryUrl.get(track.historyUrl)
+            ?? byDetailUrl.get(createKeyFromUrl(track.detailUrl))
+            ?? byName.get(nameKey(track.artist, track.title));
+    }
+
+    songs.forEach(addToIndex);
+
+    const files = await fs.readdir('data/raw');
+    const allFiles = files.filter(f => f.endsWith('.json')).sort().reverse();
+    // "node process.js 2026" or, without a year, only the newest file
+    const years = process.argv.slice(2).filter(a => /^\d{4}$/.test(a));
+    const jsonFiles = years.length ? years.map(y => `${y}.json`) : allFiles.slice(0, 1);
+
+    console.log(`Processing ${jsonFiles.join(', ')}...\n`);
 
     const multibar = new cliProgress.MultiBar({
         clearOnComplete: false,
@@ -490,6 +506,7 @@ async function processData() {
     }, cliProgress.Presets.shades_grey);
 
     let totalProcessed = 0;
+    let newSongs = 0;
     let totalMatched = 0;
     let totalMultiArtist = 0;
 
@@ -506,8 +523,7 @@ async function processData() {
                 message: `${track.artist.substring(0, 20)} - ${track.title.substring(0, 20)}`
             });
 
-            let key = createKeyFromUrl(track.detailUrl) || createFallbackKey(track.artist, track.title);
-            let song = songs[key];
+            let song = findSong(track);
 
             if (!song) {
                 song = {
@@ -526,11 +542,21 @@ async function processData() {
                     },
                     theme: null
                 };
+                songs.push(song);
+                addToIndex(song);
+                newSongs++;
             }
+
+            // Fill in what older records miss, without overwriting anything
+            song.external.top2000 ??= {};
+            song.external.top2000.historyUrl ||= track.historyUrl;
+            song.external.top2000.detailUrl ||= track.detailUrl;
 
             song.positions[year] = item.position.current;
 
-            if (!song.external?.genius) {
+            const needsData = !song.external.genius;
+
+            if (needsData) {
                 const hasMultipleArtists = track.artist.includes('&') ||
                     track.artist.match(/\b(?:ft\.?|feat\.?|featuring|with|and)\b/i);
 
@@ -561,7 +587,7 @@ async function processData() {
                 }
             }
 
-            if (!song.previewUrl) {
+            if (needsData && !song.previewUrl) {
                 const deezer = await getDeezerPreview(track.artist, track.title);
                 if (deezer?.previewUrl) {
                     song.previewUrl = deezer.previewUrl;
@@ -577,25 +603,25 @@ async function processData() {
                 }
             }
 
-            songs[key] = song;
             totalProcessed++;
 
             if ((i + 1) % 50 === 0) {
-                await fs.writeFile('data/songs.json', JSON.stringify(Object.values(songs), null, 2));
+                await fs.writeFile('data/songs.json', JSON.stringify(songs, null, 2));
             }
         }
 
         fileBar.stop();
-        await fs.writeFile('data/songs.json', JSON.stringify(Object.values(songs), null, 2));
+        await fs.writeFile('data/songs.json', JSON.stringify(songs, null, 2));
     }
 
     multibar.stop();
 
-    await fs.writeFile('data/songs.json', JSON.stringify(Object.values(songs), null, 2));
+    await fs.writeFile('data/songs.json', JSON.stringify(songs, null, 2));
 
     console.log(`\n✓ Done!`);
     console.log(`Total songs processed: ${totalProcessed}`);
-    console.log(`Unique songs in database: ${Object.keys(songs).length}`);
+    console.log(`New songs added: ${newSongs}`);
+    console.log(`Songs in database: ${songs.length}`);
 
     if (MANUAL_MODE) {
         rl.close();
